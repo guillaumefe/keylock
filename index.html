@@ -1,0 +1,1676 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OpenPGP Client-Side Encrypt/Decrypt</title>
+
+  <!-- Tailwind (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- OpenPGP.js (UMD) -->
+  <script src="https://cdn.jsdelivr.net/npm/openpgp@5.11.3/dist/openpgp.min.js"></script>
+
+  <style>
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+    .dropzone.dragover { outline: 3px dashed rgba(59,130,246,.85); outline-offset: 6px; }
+  </style>
+</head>
+
+<body class="min-h-screen bg-slate-950 text-slate-100">
+  <header class="sticky top-0 z-10 backdrop-blur bg-slate-950/70 border-b border-white/10">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="h-9 w-9 rounded-xl bg-white/10 grid place-items-center">
+          <span class="text-lg">🔐</span>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-semibold leading-tight">OpenPGP Encrypt / Decrypt</h1>
+          <p class="text-xs sm:text-sm text-slate-400"><i>Encrypt before you send</i></p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnReset"
+          class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 transition text-sm">
+          Reset
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <!-- Alert -->
+    <div id="alert" class="hidden mb-4 p-4 rounded-2xl border border-white/10 bg-white/5">
+      <div class="flex gap-3 items-start">
+        <div id="alertIcon" class="mt-0.5">ℹ️</div>
+        <div class="min-w-0">
+          <p id="alertTitle" class="font-semibold"></p>
+          <p id="alertMsg" class="text-slate-300 text-sm break-words"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="max-w-6xl mx-auto mb-6">
+      <div class="inline-flex rounded-2xl border border-white/10 bg-white/5 p-1">
+        <button id="tabEncrypt" class="px-4 py-2 rounded-xl text-sm font-medium transition bg-white/10">
+          Encrypt
+        </button>
+        <button id="tabDecrypt" class="px-4 py-2 rounded-xl text-sm font-medium transition hover:bg-white/10">
+          Decrypt
+        </button>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="mb-6">
+      <div class="flex items-center justify-between text-xs sm:text-sm text-slate-300 mb-2">
+        <span id="progressLabel">Ready</span>
+        <span id="progressPct"></span>
+      </div>
+      <div class="h-2 rounded-full bg-white/10 overflow-hidden">
+        <div id="progressBar" class="h-full w-0 bg-blue-500/80 transition-all"></div>
+      </div>
+    </div>
+
+    <!-- ENCRYPT VIEW -->
+    <section id="viewEncrypt" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Inputs -->
+      <div class="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-6">
+        <h2 class="text-lg font-semibold mb-4">Encrypt</h2>
+
+        <label class="block text-sm font-medium text-slate-200 mb-2" for="encPubKey">
+          Recipient public key (ASCII-armored)
+        </label>
+        <textarea id="encPubKey" rows="8"
+          class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+          placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----&#10;...&#10;-----END PGP PUBLIC KEY BLOCK-----"></textarea>
+
+        <div class="mt-2 flex flex-wrap gap-2 items-center">
+          <button id="btnValidatePub"
+            class="px-3 py-2 rounded-xl bg-blue-600/90 hover:bg-blue-600 transition text-sm font-medium">
+            Validate key
+          </button>
+          <span id="encKeyStatus" class="text-sm text-slate-400"></span>
+        </div>
+
+        <!-- NEW: Key Vault (encrypted in IndexedDB) -->
+        <div class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <p class="text-sm font-medium text-slate-200">Key Vault (encrypted, IndexedDB)</p>
+            <button id="btnKvRefresh" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+              Refresh
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select id="kvSelect"
+              class="w-full text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60">
+              <option value="">No saved keys</option>
+            </select>
+
+            <button id="btnKvLoad"
+              class="px-3 py-2 rounded-2xl bg-emerald-600/90 hover:bg-emerald-600 transition text-sm font-semibold">
+              Load to field
+            </button>
+
+            <button id="btnKvAdd"
+              class="px-3 py-2 rounded-2xl bg-white/10 hover:bg-white/15 transition text-sm">
+              Add new key
+            </button>
+          </div>
+
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button id="btnKvEdit"
+              class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+              Edit selected
+            </button>
+            <button id="btnKvDelete"
+              class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+              Delete selected
+            </button>
+          </div>
+
+          <p class="mt-2 text-xs text-slate-400">
+            Each saved public key is stored encrypted with its own password. Use “Load to field” to decrypt and populate the recipient key textarea.
+          </p>
+        </div>
+
+        <hr class="my-5 border-white/10" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2" for="encSubject">
+              Subject (optional)
+            </label>
+            <input id="encSubject" type="text"
+              class="w-full text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+              placeholder="Email subject (optional)" />
+            <div class="mt-2 flex items-center gap-2">
+              <input id="chkEncryptSubject" type="checkbox" class="h-4 w-4 accent-blue-500" />
+              <label for="chkEncryptSubject" class="text-xs sm:text-sm text-slate-300">
+                Encrypt subject (outputs a single-line token)
+              </label>
+            </div>
+            <p class="mt-2 text-xs text-slate-400">
+              Note: Email headers are not end-to-end encrypted. This app produces an encrypted token you can paste into the subject.
+            </p>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">
+              Attachments (optional)
+            </label>
+
+            <div id="encDropzone"
+              class="dropzone rounded-2xl border border-white/10 bg-slate-900/40 p-4 text-sm text-slate-300">
+              <div class="flex items-start gap-3">
+                <div class="text-xl">📎</div>
+                <div class="min-w-0">
+                  <p class="font-medium text-slate-200">Drag & drop files here</p>
+                  <p class="text-slate-400 text-xs sm:text-sm">or pick files (multiple)</p>
+                </div>
+              </div>
+
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <input id="encFiles" type="file" multiple class="hidden" />
+                <button id="btnEncPickFiles"
+                  class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                  Choose files
+                </button>
+                <button id="btnEncClearFiles"
+                  class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                  Clear files
+                </button>
+              </div>
+
+              <div class="mt-3">
+                <ul id="encFileList" class="space-y-2 text-xs sm:text-sm"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <hr class="my-5 border-white/10" />
+
+        <label class="block text-sm font-medium text-slate-200 mb-2" for="encMessage">
+          Message (optional if you attach files)
+        </label>
+        <textarea id="encMessage" rows="8"
+          class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+          placeholder="Type the message to encrypt..."></textarea>
+
+        <div class="mt-4 flex flex-col sm:flex-row gap-3">
+          <button id="btnEncryptAll"
+            class="w-full px-4 py-3 rounded-2xl bg-emerald-600/90 hover:bg-emerald-600 transition font-semibold">
+            Encrypt message + files
+          </button>
+          <button id="btnEncryptMsgOnly"
+            class="w-full px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/15 transition font-medium">
+            Encrypt message only
+          </button>
+        </div>
+
+        <div class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3 text-xs sm:text-sm text-slate-300">
+          <p class="font-medium text-slate-200 mb-1">Local processing</p>
+          <p>No server requests are made by this page. Everything runs in your browser.</p>
+        </div>
+      </div>
+
+      <!-- Outputs -->
+      <div class="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-6">
+        <h2 class="text-lg font-semibold mb-4">Encrypted output</h2>
+
+        <!-- Subject token -->
+        <div class="mb-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label class="text-sm font-medium text-slate-200">Encrypted subject token (single line)</label>
+            <div class="flex gap-2">
+              <button id="btnCopySubjectToken"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Copy
+              </button>
+              <button id="btnClearSubjectToken"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Clear
+              </button>
+            </div>
+          </div>
+          <input id="encSubjectToken" type="text" readonly
+            class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none"
+            placeholder="If enabled, the encrypted subject token appears here..." />
+        </div>
+
+        <!-- Encrypted message -->
+        <div class="mb-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label class="text-sm font-medium text-slate-200">Encrypted message (ASCII-armored)</label>
+            <div class="flex gap-2">
+              <button id="btnCopyEncMsg"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Copy
+              </button>
+              <button id="btnDownloadEncMsg"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Download .asc
+              </button>
+            </div>
+          </div>
+          <textarea id="encOutMessage" rows="10" readonly
+            class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none"
+            placeholder="Encrypted message appears here..."></textarea>
+        </div>
+
+        <hr class="my-5 border-white/10" />
+
+        <!-- Encrypted files -->
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <p class="text-sm font-medium text-slate-200">Encrypted files</p>
+            <button id="btnDownloadEncFiles"
+              class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+              Download all
+            </button>
+          </div>
+
+          <div class="rounded-2xl border border-white/10 bg-slate-900/40 p-3">
+            <ul id="encOutFilesList" class="space-y-2 text-xs sm:text-sm text-slate-200">
+              <li class="text-slate-400">No encrypted files yet.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DECRYPT VIEW -->
+    <section id="viewDecrypt" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Inputs -->
+      <div class="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-6">
+        <h2 class="text-lg font-semibold mb-4">Decrypt</h2>
+
+        <label class="block text-sm font-medium text-slate-200 mb-2" for="decPrivKey">
+          Private key (ASCII-armored)
+        </label>
+        <textarea id="decPrivKey" rows="8"
+          class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+          placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----&#10;...&#10;-----END PGP PRIVATE KEY BLOCK-----"></textarea>
+
+        <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2" for="decPassphrase">
+              Passphrase (if any)
+            </label>
+            <input id="decPassphrase" type="password"
+              class="w-full text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+              placeholder="Optional" />
+            <p class="mt-2 text-xs text-slate-400">
+              If your private key is encrypted, provide its passphrase to unlock it in-memory.
+            </p>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">
+              Encrypted attachments (.asc)
+            </label>
+            <div id="decDropzone"
+              class="dropzone rounded-2xl border border-white/10 bg-slate-900/40 p-4 text-sm text-slate-300">
+              <div class="flex items-start gap-3">
+                <div class="text-xl">📥</div>
+                <div class="min-w-0">
+                  <p class="font-medium text-slate-200">Drop .asc files here</p>
+                  <p class="text-slate-400 text-xs sm:text-sm">or choose files (multiple)</p>
+                </div>
+              </div>
+
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <input id="decFiles" type="file" multiple class="hidden" />
+                <button id="btnDecPickFiles"
+                  class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                  Choose files
+                </button>
+                <button id="btnDecClearFiles"
+                  class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                  Clear files
+                </button>
+              </div>
+
+              <div class="mt-3">
+                <ul id="decFileList" class="space-y-2 text-xs sm:text-sm"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <hr class="my-5 border-white/10" />
+
+        <label class="block text-sm font-medium text-slate-200 mb-2" for="decCiphertext">
+          Encrypted message (ASCII-armored)
+        </label>
+        <textarea id="decCiphertext" rows="8"
+          class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+          placeholder="-----BEGIN PGP MESSAGE-----&#10;...&#10;-----END PGP MESSAGE-----"></textarea>
+
+        <div class="mt-4">
+          <label class="block text-sm font-medium text-slate-200 mb-2" for="decSubjectToken">
+            Encrypted subject token (single line, optional)
+          </label>
+          <input id="decSubjectToken" type="text"
+            class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+            placeholder="pgp:..." />
+          <p class="mt-2 text-xs text-slate-400">
+            If the sender used the subject-token option, paste it here to decrypt the subject.
+          </p>
+        </div>
+
+        <div class="mt-4 flex flex-col sm:flex-row gap-3">
+          <button id="btnDecryptAll"
+            class="w-full px-4 py-3 rounded-2xl bg-emerald-600/90 hover:bg-emerald-600 transition font-semibold">
+            Decrypt message + files
+          </button>
+          <button id="btnDecryptMsgOnly"
+            class="w-full px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/15 transition font-medium">
+            Decrypt message only
+          </button>
+        </div>
+
+        <div class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3 text-xs sm:text-sm text-slate-300">
+          <p class="font-medium text-slate-200 mb-1">Key handling</p>
+          <p>Your private key is processed locally in-memory. Use a trusted device.</p>
+        </div>
+      </div>
+
+      <!-- Outputs -->
+      <div class="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-6">
+        <h2 class="text-lg font-semibold mb-4">Decrypted output</h2>
+
+        <!-- Decrypted subject -->
+        <div class="mb-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label class="text-sm font-medium text-slate-200">Decrypted subject</label>
+            <div class="flex gap-2">
+              <button id="btnCopyDecSubject"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Copy
+              </button>
+              <button id="btnClearDecSubject"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Clear
+              </button>
+            </div>
+          </div>
+          <input id="decOutSubject" type="text" readonly
+            class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none"
+            placeholder="Decrypted subject appears here..." />
+        </div>
+
+        <!-- Decrypted message -->
+        <div class="mb-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label class="text-sm font-medium text-slate-200">Decrypted message</label>
+            <div class="flex gap-2">
+              <button id="btnCopyDecMsg"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Copy
+              </button>
+              <button id="btnDownloadDecMsg"
+                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+                Download .txt
+              </button>
+            </div>
+          </div>
+          <textarea id="decOutMessage" rows="10" readonly
+            class="w-full mono text-xs sm:text-sm p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none"
+            placeholder="Decrypted message appears here..."></textarea>
+        </div>
+
+        <hr class="my-5 border-white/10" />
+
+        <!-- Decrypted files -->
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <p class="text-sm font-medium text-slate-200">Decrypted files</p>
+            <button id="btnDownloadDecFiles"
+              class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">
+              Download all
+            </button>
+          </div>
+
+          <div class="rounded-2xl border border-white/10 bg-slate-900/40 p-3">
+            <ul id="decOutFilesList" class="space-y-2 text-xs sm:text-sm text-slate-200">
+              <li class="text-slate-400">No decrypted files yet.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="mt-8 text-center text-xs text-slate-500">
+      <p>OpenPGP.js + Tailwind • Single HTML file • No backend</p>
+    </footer>
+  </main>
+
+  <!-- Modal (used by Key Vault) -->
+  <div id="kvModal" class="hidden fixed inset-0 z-50">
+    <div class="absolute inset-0 bg-black/70"></div>
+    <div class="relative mx-auto max-w-xl p-4 sm:p-6 mt-10 sm:mt-16">
+      <div class="rounded-3xl border border-white/10 bg-slate-950 p-4 sm:p-6 shadow-xl">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 id="kvModalTitle" class="text-base sm:text-lg font-semibold">Key Vault</h3>
+            <p id="kvModalSubtitle" class="text-xs sm:text-sm text-slate-400 mt-1"></p>
+          </div>
+          <button id="kvModalClose" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition text-sm">Close</button>
+        </div>
+
+        <div id="kvModalBody" class="mt-4 space-y-3"></div>
+
+        <div class="mt-5 flex flex-col sm:flex-row gap-3">
+          <button id="kvModalPrimary"
+            class="w-full px-4 py-3 rounded-2xl bg-emerald-600/90 hover:bg-emerald-600 transition font-semibold">
+            Save
+          </button>
+          <button id="kvModalSecondary"
+            class="w-full px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/15 transition font-medium">
+            Cancel
+          </button>
+        </div>
+
+        <p class="mt-3 text-xs text-slate-500">
+          Passwords are not stored. The key is encrypted with AES-GCM derived from your password (PBKDF2).
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ----------------- Small utilities -----------------
+    const $ = (id) => document.getElementById(id);
+
+    function showAlert(type, title, msg) {
+      const alert = $("alert");
+      const icon = $("alertIcon");
+      const t = $("alertTitle");
+      const m = $("alertMsg");
+
+      const map = {
+        info: { icon: "ℹ️", border: "border-white/10", bg: "bg-white/5" },
+        success: { icon: "✅", border: "border-emerald-400/30", bg: "bg-emerald-500/10" },
+        warn: { icon: "⚠️", border: "border-amber-400/30", bg: "bg-amber-500/10" },
+        error: { icon: "❌", border: "border-rose-400/30", bg: "bg-rose-500/10" },
+      };
+      const s = map[type] || map.info;
+
+      alert.className = `mb-4 p-4 rounded-2xl border ${s.border} ${s.bg}`;
+      alert.classList.remove("hidden");
+      icon.textContent = s.icon;
+      t.textContent = title || "";
+      m.textContent = msg || "";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function hideAlert() {
+      $("alert").classList.add("hidden");
+    }
+
+    function setProgress(pct, label) {
+      const p = Math.max(0, Math.min(100, pct));
+      $("progressBar").style.width = p + "%";
+      $("progressLabel").textContent = label || "…";
+      $("progressPct").textContent = label ? `${p}%` : "";
+    }
+
+    function humanBytes(bytes) {
+      const units = ["B","KB","MB","GB","TB"];
+      let i = 0, n = bytes;
+      while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+      return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+
+    function downloadText(filename, text) {
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      downloadBlob(filename, blob);
+    }
+
+    function downloadBlob(filename, blob) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+      }[c]));
+    }
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/"/g, "&quot;");
+    }
+
+    // base64url helpers (for single-line subject token)
+    function b64urlEncode(u8) {
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < u8.length; i += chunk) {
+        bin += String.fromCharCode(...u8.subarray(i, i + chunk));
+      }
+      const b64 = btoa(bin);
+      return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    }
+    function b64urlDecodeToU8(s) {
+      const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    }
+
+    // ----------------- Tab switching -----------------
+    function setTab(which) {
+      const isEnc = which === "encrypt";
+      $("viewEncrypt").classList.toggle("hidden", !isEnc);
+      $("viewDecrypt").classList.toggle("hidden", isEnc);
+
+      $("tabEncrypt").className = isEnc
+        ? "px-4 py-2 rounded-xl text-sm font-medium transition bg-white/10"
+        : "px-4 py-2 rounded-xl text-sm font-medium transition hover:bg-white/10";
+
+      $("tabDecrypt").className = !isEnc
+        ? "px-4 py-2 rounded-xl text-sm font-medium transition bg-white/10"
+        : "px-4 py-2 rounded-xl text-sm font-medium transition hover:bg-white/10";
+
+      hideAlert();
+      setProgress(0, "Ready");
+    }
+
+    $("tabEncrypt").addEventListener("click", () => setTab("encrypt"));
+    $("tabDecrypt").addEventListener("click", () => setTab("decrypt"));
+
+    // ----------------- State -----------------
+    let encSelectedFiles = /** @type {File[]} */([]);
+    let encEncryptedFiles = /** @type {{name:string, armored:string}[]} */([]);
+    let encCachedPubKey = null; // openpgp.Key
+
+    let decSelectedFiles = /** @type {File[]} */([]);
+    let decDecryptedFiles = /** @type {{name:string, blob:Blob}[]} */([]);
+
+    // ----------------- Encrypt: files UI -----------------
+    function encRenderFileList() {
+      const ul = $("encFileList");
+      ul.innerHTML = "";
+      if (!encSelectedFiles.length) {
+        ul.innerHTML = `<li class="text-slate-400">No files selected.</li>`;
+        return;
+      }
+      for (const f of encSelectedFiles) {
+        const li = document.createElement("li");
+        li.className = "flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2";
+        li.innerHTML = `
+          <div class="min-w-0">
+            <p class="truncate font-medium">${escapeHtml(f.name)}</p>
+            <p class="text-slate-400">${humanBytes(f.size)}</p>
+          </div>
+          <button class="shrink-0 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 transition"
+                  data-remove="${escapeAttr(f.name)}" title="Remove">✕</button>
+        `;
+        ul.appendChild(li);
+      }
+      ul.querySelectorAll("button[data-remove]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const name = btn.getAttribute("data-remove");
+          encSelectedFiles = encSelectedFiles.filter(x => x.name !== name);
+          encRenderFileList();
+        });
+      });
+    }
+
+    function encAddFiles(fileList) {
+      const incoming = Array.from(fileList || []);
+      const key = (f) => `${f.name}::${f.size}::${f.lastModified}`;
+      const set = new Set(encSelectedFiles.map(key));
+      for (const f of incoming) {
+        if (!set.has(key(f))) {
+          encSelectedFiles.push(f);
+          set.add(key(f));
+        }
+      }
+      encRenderFileList();
+    }
+
+    // ----------------- Encrypt: output files UI -----------------
+    function encRenderEncryptedFiles() {
+      const ul = $("encOutFilesList");
+      ul.innerHTML = "";
+      if (!encEncryptedFiles.length) {
+        ul.innerHTML = `<li class="text-slate-400">No encrypted files yet.</li>`;
+        return;
+      }
+
+      for (const item of encEncryptedFiles) {
+        const li = document.createElement("li");
+        li.className = "rounded-xl border border-white/10 bg-white/5 p-3";
+        li.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-medium truncate">${escapeHtml(item.name)}.asc</p>
+              <p class="text-slate-400 text-xs">ASCII-armored</p>
+            </div>
+            <div class="flex gap-2">
+              <button class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition"
+                      data-copy="${escapeAttr(item.name)}">Copy</button>
+              <button class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition"
+                      data-dl="${escapeAttr(item.name)}">Download</button>
+            </div>
+          </div>
+          <details class="mt-2">
+            <summary class="cursor-pointer text-slate-300 text-xs sm:text-sm">Show ciphertext</summary>
+            <textarea readonly rows="6"
+              class="mt-2 w-full mono text-xs p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none">${item.armored}</textarea>
+          </details>
+        `;
+        ul.appendChild(li);
+      }
+
+      ul.querySelectorAll("button[data-copy]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const name = btn.getAttribute("data-copy");
+          const it = encEncryptedFiles.find(x => x.name === name);
+          if (!it) return;
+          await navigator.clipboard.writeText(it.armored);
+          showAlert("success", "Copied", `Encrypted file "${name}.asc" copied.`);
+        });
+      });
+
+      ul.querySelectorAll("button[data-dl]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const name = btn.getAttribute("data-dl");
+          const it = encEncryptedFiles.find(x => x.name === name);
+          if (!it) return;
+          downloadText(`${name}.asc`, it.armored);
+        });
+      });
+    }
+
+    // ----------------- Encrypt: key loading -----------------
+    async function encLoadPublicKey() {
+      const armored = $("encPubKey").value.trim();
+      if (!armored) throw new Error("Paste a recipient public key.");
+      try {
+        const key = await openpgp.readKey({ armoredKey: armored });
+        encCachedPubKey = key;
+        $("encKeyStatus").textContent = "✅ Public key loaded.";
+        return key;
+      } catch {
+        encCachedPubKey = null;
+        $("encKeyStatus").textContent = "❌ Invalid key.";
+        throw new Error("Invalid public key. Expected ASCII-armored OpenPGP public key block.");
+      }
+    }
+
+    // ----------------- Encrypt: subject token -----------------
+    async function encEncryptSubjectToken(publicKey) {
+      const enabled = $("chkEncryptSubject").checked;
+      const subject = ($("encSubject").value || "").trim();
+
+      $("encSubjectToken").value = "";
+      if (!enabled) return;
+
+      if (!subject) {
+        throw new Error("Subject encryption is enabled, but the subject is empty.");
+      }
+
+      const encryptedBinary = await openpgp.encrypt({
+        message: await openpgp.createMessage({ text: subject }),
+        encryptionKeys: publicKey,
+        format: "binary",
+      });
+
+      const u8 = encryptedBinary instanceof Uint8Array ? encryptedBinary : new Uint8Array(encryptedBinary);
+      const token = "pgp:" + b64urlEncode(u8);
+      $("encSubjectToken").value = token;
+    }
+
+    // ----------------- Encrypt: main flows -----------------
+    async function encEncryptMessageOnly() {
+      hideAlert();
+      setProgress(5, "Loading key…");
+      const key = encCachedPubKey || await encLoadPublicKey();
+
+      const text = ($("encMessage").value || "").trim();
+      if (!text) throw new Error("Message is empty.");
+
+      setProgress(20, "Encrypting subject (if enabled)…");
+      await encEncryptSubjectToken(key);
+
+      setProgress(45, "Encrypting message…");
+      const encrypted = await openpgp.encrypt({
+        message: await openpgp.createMessage({ text }),
+        encryptionKeys: key,
+        format: "armored",
+      });
+
+      $("encOutMessage").value = encrypted;
+      encEncryptedFiles = [];
+      encRenderEncryptedFiles();
+
+      setProgress(100, "Done");
+      showAlert("success", "Encryption complete", "Message encrypted.");
+    }
+
+    async function encEncryptMessageAndFiles() {
+      hideAlert();
+      setProgress(5, "Loading key…");
+      const key = encCachedPubKey || await encLoadPublicKey();
+
+      const text = ($("encMessage").value || "").trim();
+      if (!text && !encSelectedFiles.length) {
+        throw new Error("Provide a message and/or at least one file to encrypt.");
+      }
+
+      encEncryptedFiles = [];
+      encRenderEncryptedFiles();
+
+      setProgress(15, "Encrypting subject (if enabled)…");
+      await encEncryptSubjectToken(key);
+
+      if (text) {
+        setProgress(30, "Encrypting message…");
+        const encryptedMsg = await openpgp.encrypt({
+          message: await openpgp.createMessage({ text }),
+          encryptionKeys: key,
+          format: "armored",
+        });
+        $("encOutMessage").value = encryptedMsg;
+      } else {
+        $("encOutMessage").value = "";
+      }
+
+      if (encSelectedFiles.length) {
+        for (let i = 0; i < encSelectedFiles.length; i++) {
+          const f = encSelectedFiles[i];
+          const pct = 40 + Math.round((i / encSelectedFiles.length) * 55);
+          setProgress(pct, `Encrypting file ${i + 1}/${encSelectedFiles.length}…`);
+
+          const buf = await f.arrayBuffer();
+          const msg = await openpgp.createMessage({ binary: new Uint8Array(buf) });
+
+          const armored = await openpgp.encrypt({
+            message: msg,
+            encryptionKeys: key,
+            format: "armored",
+          });
+
+          encEncryptedFiles.push({ name: f.name, armored });
+          encRenderEncryptedFiles();
+        }
+      }
+
+      setProgress(100, "Done");
+      showAlert("success", "Encryption complete", "Message and/or files encrypted.");
+    }
+
+    // ----------------- Encrypt: wiring -----------------
+    $("btnValidatePub").addEventListener("click", async () => {
+      try {
+        hideAlert();
+        setProgress(10, "Validating key…");
+        await encLoadPublicKey();
+        setProgress(100, "Key OK");
+        showAlert("success", "Key validated", "Public key parsed successfully.");
+      } catch (e) {
+        setProgress(0, "Ready");
+        showAlert("error", "Key error", e.message || String(e));
+      }
+    });
+
+    $("btnEncryptAll").addEventListener("click", async () => {
+      try { await encEncryptMessageAndFiles(); }
+      catch (e) { setProgress(0, "Ready"); showAlert("error", "Encryption failed", e.message || String(e)); }
+    });
+
+    $("btnEncryptMsgOnly").addEventListener("click", async () => {
+      try { await encEncryptMessageOnly(); }
+      catch (e) { setProgress(0, "Ready"); showAlert("error", "Encryption failed", e.message || String(e)); }
+    });
+
+    $("btnEncPickFiles").addEventListener("click", () => $("encFiles").click());
+    $("encFiles").addEventListener("change", (e) => encAddFiles(e.target.files));
+    $("btnEncClearFiles").addEventListener("click", () => {
+      encSelectedFiles = [];
+      $("encFiles").value = "";
+      encRenderFileList();
+    });
+
+    // Encrypt drag & drop
+    const encDz = $("encDropzone");
+    ["dragenter","dragover"].forEach(ev => encDz.addEventListener(ev, (e) => {
+      e.preventDefault(); e.stopPropagation(); encDz.classList.add("dragover");
+    }));
+    ["dragleave","drop"].forEach(ev => encDz.addEventListener(ev, (e) => {
+      e.preventDefault(); e.stopPropagation(); encDz.classList.remove("dragover");
+    }));
+    encDz.addEventListener("drop", (e) => {
+      const dt = e.dataTransfer;
+      if (dt?.files?.length) encAddFiles(dt.files);
+    });
+
+    // Encrypt output actions
+    $("btnCopyEncMsg").addEventListener("click", async () => {
+      const v = $("encOutMessage").value.trim();
+      if (!v) return showAlert("warn", "Nothing to copy", "Encrypted message is empty.");
+      await navigator.clipboard.writeText(v);
+      showAlert("success", "Copied", "Encrypted message copied.");
+    });
+
+    $("btnDownloadEncMsg").addEventListener("click", () => {
+      const v = $("encOutMessage").value.trim();
+      if (!v) return showAlert("warn", "Nothing to download", "Encrypted message is empty.");
+      downloadText("message.asc", v);
+    });
+
+    $("btnDownloadEncFiles").addEventListener("click", () => {
+      if (!encEncryptedFiles.length) return showAlert("warn", "No files", "No encrypted files to download.");
+      for (const it of encEncryptedFiles) downloadText(`${it.name}.asc`, it.armored);
+      showAlert("success", "Downloads started", "Encrypted files downloaded.");
+    });
+
+    $("btnCopySubjectToken").addEventListener("click", async () => {
+      const v = $("encSubjectToken").value.trim();
+      if (!v) return showAlert("warn", "Nothing to copy", "Encrypted subject token is empty.");
+      await navigator.clipboard.writeText(v);
+      showAlert("success", "Copied", "Encrypted subject token copied.");
+    });
+
+    $("btnClearSubjectToken").addEventListener("click", () => {
+      $("encSubjectToken").value = "";
+    });
+
+    // ----------------- Decrypt: files UI -----------------
+    function decRenderFileList() {
+      const ul = $("decFileList");
+      ul.innerHTML = "";
+      if (!decSelectedFiles.length) {
+        ul.innerHTML = `<li class="text-slate-400">No files selected.</li>`;
+        return;
+      }
+      for (const f of decSelectedFiles) {
+        const li = document.createElement("li");
+        li.className = "flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2";
+        li.innerHTML = `
+          <div class="min-w-0">
+            <p class="truncate font-medium">${escapeHtml(f.name)}</p>
+            <p class="text-slate-400">${humanBytes(f.size)}</p>
+          </div>
+          <button class="shrink-0 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 transition"
+                  data-remove="${escapeAttr(f.name)}" title="Remove">✕</button>
+        `;
+        ul.appendChild(li);
+      }
+      ul.querySelectorAll("button[data-remove]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const name = btn.getAttribute("data-remove");
+          decSelectedFiles = decSelectedFiles.filter(x => x.name !== name);
+          decRenderFileList();
+        });
+      });
+    }
+
+    function decAddFiles(fileList) {
+      const incoming = Array.from(fileList || []);
+      const key = (f) => `${f.name}::${f.size}::${f.lastModified}`;
+      const set = new Set(decSelectedFiles.map(key));
+      for (const f of incoming) {
+        if (!set.has(key(f))) {
+          decSelectedFiles.push(f);
+          set.add(key(f));
+        }
+      }
+      decRenderFileList();
+    }
+
+    function decRenderDecryptedFiles() {
+      const ul = $("decOutFilesList");
+      ul.innerHTML = "";
+      if (!decDecryptedFiles.length) {
+        ul.innerHTML = `<li class="text-slate-400">No decrypted files yet.</li>`;
+        return;
+      }
+
+      for (const item of decDecryptedFiles) {
+        const li = document.createElement("li");
+        li.className = "rounded-xl border border-white/10 bg-white/5 p-3";
+        li.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-medium truncate">${escapeHtml(item.name)}</p>
+              <p class="text-slate-400 text-xs">Decrypted file</p>
+            </div>
+            <div class="flex gap-2">
+              <button class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 transition"
+                      data-dl="${escapeAttr(item.name)}">Download</button>
+            </div>
+          </div>
+        `;
+        ul.appendChild(li);
+      }
+
+      ul.querySelectorAll("button[data-dl]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const name = btn.getAttribute("data-dl");
+          const it = decDecryptedFiles.find(x => x.name === name);
+          if (!it) return;
+          downloadBlob(it.name, it.blob);
+        });
+      });
+    }
+
+    // ----------------- Decrypt: key loading -----------------
+    async function decLoadPrivateKey() {
+      const armored = $("decPrivKey").value.trim();
+      if (!armored) throw new Error("Paste your private key.");
+      const passphrase = $("decPassphrase").value || "";
+
+      let priv;
+      try { priv = await openpgp.readPrivateKey({ armoredKey: armored }); }
+      catch { throw new Error("Invalid private key. Expected ASCII-armored OpenPGP private key block."); }
+
+      if (priv.isDecrypted && priv.isDecrypted()) return priv;
+
+      if (passphrase) {
+        try { return await openpgp.decryptKey({ privateKey: priv, passphrase }); }
+        catch { throw new Error("Unable to unlock private key. Check passphrase."); }
+      }
+
+      throw new Error("Private key is encrypted. Provide passphrase to unlock it.");
+    }
+
+    // ----------------- Decrypt: subject token -----------------
+    async function decDecryptSubjectToken(privateKey) {
+      const token = ($("decSubjectToken").value || "").trim();
+      $("decOutSubject").value = "";
+      if (!token) return;
+
+      if (!token.startsWith("pgp:")) {
+        throw new Error("Subject token format not recognized. Expected prefix \"pgp:\".");
+      }
+
+      const u8 = b64urlDecodeToU8(token.slice(4));
+      const msg = await openpgp.readMessage({ binaryMessage: u8 });
+
+      const { data } = await openpgp.decrypt({
+        message: msg,
+        decryptionKeys: privateKey,
+        format: "utf8",
+      });
+
+      $("decOutSubject").value = String(data ?? "");
+    }
+
+    // ----------------- Decrypt: main flows -----------------
+    async function decDecryptMessageOnly() {
+      hideAlert();
+      setProgress(5, "Loading private key…");
+      const privKey = await decLoadPrivateKey();
+
+      setProgress(20, "Decrypting subject (if provided)…");
+      await decDecryptSubjectToken(privKey);
+
+      const armored = ($("decCiphertext").value || "").trim();
+      if (!armored) throw new Error("Encrypted message is empty.");
+
+      setProgress(45, "Decrypting message…");
+      const msg = await openpgp.readMessage({ armoredMessage: armored });
+      const { data } = await openpgp.decrypt({
+        message: msg,
+        decryptionKeys: privKey,
+        format: "utf8",
+      });
+
+      $("decOutMessage").value = String(data ?? "");
+      decDecryptedFiles = [];
+      decRenderDecryptedFiles();
+
+      setProgress(100, "Done");
+      showAlert("success", "Decryption complete", "Message decrypted.");
+    }
+
+    async function decDecryptMessageAndFiles() {
+      hideAlert();
+      setProgress(5, "Loading private key…");
+      const privKey = await decLoadPrivateKey();
+
+      decDecryptedFiles = [];
+      decRenderDecryptedFiles();
+
+      setProgress(15, "Decrypting subject (if provided)…");
+      await decDecryptSubjectToken(privKey);
+
+      const armored = ($("decCiphertext").value || "").trim();
+      if (armored) {
+        setProgress(35, "Decrypting message…");
+        const msg = await openpgp.readMessage({ armoredMessage: armored });
+        const { data } = await openpgp.decrypt({
+          message: msg,
+          decryptionKeys: privKey,
+          format: "utf8",
+        });
+        $("decOutMessage").value = String(data ?? "");
+      } else {
+        $("decOutMessage").value = "";
+      }
+
+      if (decSelectedFiles.length) {
+        for (let i = 0; i < decSelectedFiles.length; i++) {
+          const f = decSelectedFiles[i];
+          const pct = 45 + Math.round((i / decSelectedFiles.length) * 50);
+          setProgress(pct, `Decrypting file ${i + 1}/${decSelectedFiles.length}…`);
+
+          const armoredFile = await f.text();
+          const msg = await openpgp.readMessage({ armoredMessage: armoredFile });
+
+          const { data } = await openpgp.decrypt({
+            message: msg,
+            decryptionKeys: privKey,
+            format: "binary",
+          });
+
+          const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+          const blob = new Blob([u8], { type: "application/octet-stream" });
+
+          const outName = f.name.toLowerCase().endsWith(".asc") ? f.name.slice(0, -4) : (f.name + ".decrypted");
+          decDecryptedFiles.push({ name: outName, blob });
+          decRenderDecryptedFiles();
+        }
+      }
+
+      if (!armored && !decSelectedFiles.length && !($("decSubjectToken").value || "").trim()) {
+        throw new Error("Provide an encrypted message, a subject token, and/or encrypted files.");
+      }
+
+      setProgress(100, "Done");
+      showAlert("success", "Decryption complete", "Message/files decrypted where provided.");
+    }
+
+    // ----------------- Decrypt: wiring -----------------
+    $("btnDecryptAll").addEventListener("click", async () => {
+      try { await decDecryptMessageAndFiles(); }
+      catch (e) { setProgress(0, "Ready"); showAlert("error", "Decryption failed", e.message || String(e)); }
+    });
+
+    $("btnDecryptMsgOnly").addEventListener("click", async () => {
+      try { await decDecryptMessageOnly(); }
+      catch (e) { setProgress(0, "Ready"); showAlert("error", "Decryption failed", e.message || String(e)); }
+    });
+
+    $("btnDecPickFiles").addEventListener("click", () => $("decFiles").click());
+    $("decFiles").addEventListener("change", (e) => decAddFiles(e.target.files));
+    $("btnDecClearFiles").addEventListener("click", () => {
+      decSelectedFiles = [];
+      $("decFiles").value = "";
+      decRenderFileList();
+    });
+
+    // Decrypt drag & drop
+    const decDz = $("decDropzone");
+    ["dragenter","dragover"].forEach(ev => decDz.addEventListener(ev, (e) => {
+      e.preventDefault(); e.stopPropagation(); decDz.classList.add("dragover");
+    }));
+    ["dragleave","drop"].forEach(ev => decDz.addEventListener(ev, (e) => {
+      e.preventDefault(); e.stopPropagation(); decDz.classList.remove("dragover");
+    }));
+    decDz.addEventListener("drop", (e) => {
+      const dt = e.dataTransfer;
+      if (dt?.files?.length) decAddFiles(dt.files);
+    });
+
+    // Decrypt output actions
+    $("btnCopyDecMsg").addEventListener("click", async () => {
+      const v = $("decOutMessage").value.trim();
+      if (!v) return showAlert("warn", "Nothing to copy", "Decrypted message is empty.");
+      await navigator.clipboard.writeText(v);
+      showAlert("success", "Copied", "Decrypted message copied.");
+    });
+
+    $("btnDownloadDecMsg").addEventListener("click", () => {
+      const v = $("decOutMessage").value;
+      if (!v.trim()) return showAlert("warn", "Nothing to download", "Decrypted message is empty.");
+      downloadText("message.txt", v);
+    });
+
+    $("btnCopyDecSubject").addEventListener("click", async () => {
+      const v = $("decOutSubject").value.trim();
+      if (!v) return showAlert("warn", "Nothing to copy", "Decrypted subject is empty.");
+      await navigator.clipboard.writeText(v);
+      showAlert("success", "Copied", "Decrypted subject copied.");
+    });
+
+    $("btnClearDecSubject").addEventListener("click", () => {
+      $("decOutSubject").value = "";
+    });
+
+    $("btnDownloadDecFiles").addEventListener("click", () => {
+      if (!decDecryptedFiles.length) return showAlert("warn", "No files", "No decrypted files to download.");
+      for (const it of decDecryptedFiles) downloadBlob(it.name, it.blob);
+      showAlert("success", "Downloads started", "Decrypted files downloaded.");
+    });
+
+    // ----------------- Reset -----------------
+    $("btnReset").addEventListener("click", () => {
+      // Encrypt
+      $("encPubKey").value = "";
+      $("encSubject").value = "";
+      $("chkEncryptSubject").checked = false;
+      $("encSubjectToken").value = "";
+      $("encMessage").value = "";
+      $("encOutMessage").value = "";
+      $("encKeyStatus").textContent = "";
+      encSelectedFiles = [];
+      encEncryptedFiles = [];
+      encCachedPubKey = null;
+      $("encFiles").value = "";
+      encRenderFileList();
+      encRenderEncryptedFiles();
+
+      // Decrypt
+      $("decPrivKey").value = "";
+      $("decPassphrase").value = "";
+      $("decCiphertext").value = "";
+      $("decSubjectToken").value = "";
+      $("decOutSubject").value = "";
+      $("decOutMessage").value = "";
+      decSelectedFiles = [];
+      decDecryptedFiles = [];
+      $("decFiles").value = "";
+      decRenderFileList();
+      decRenderDecryptedFiles();
+
+      // Key vault UI refresh
+      kvRefresh().catch(() => {});
+      $("kvSelect").value = "";
+
+      hideAlert();
+      setProgress(0, "Ready");
+      setTab("encrypt");
+    });
+
+    // ----------------- Init -----------------
+    encRenderFileList();
+    encRenderEncryptedFiles();
+    decRenderFileList();
+    decRenderDecryptedFiles();
+    setProgress(0, "Ready");
+    setTab("encrypt");
+  </script>
+
+  <!-- NEW SCRIPT TAG: Key Vault (CRUD encrypted public keys in IndexedDB) -->
+  <script>
+    /**
+     * Key Vault design:
+     * - Stores public keys encrypted at rest in IndexedDB.
+     * - Per-key password (not stored). AES-GCM key derived from password using PBKDF2.
+     * - Record fields:
+     *   { id, label, encB64, saltB64, ivB64, iterations, createdAt, updatedAt }
+     */
+
+    const KV_DB_NAME = "pgp_key_vault_db";
+    const KV_STORE = "publicKeys";
+    const KV_DB_VERSION = 1;
+    const KV_PBKDF2_ITERS = 250_000; // reasonable baseline for browsers
+
+    // ---------- IndexedDB helpers ----------
+    function kvOpenDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(KV_DB_NAME, KV_DB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(KV_STORE)) {
+            const store = db.createObjectStore(KV_STORE, { keyPath: "id" });
+            store.createIndex("label", "label", { unique: false });
+            store.createIndex("createdAt", "createdAt", { unique: false });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function kvTx(mode, fn) {
+      const db = await kvOpenDB();
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(KV_STORE, mode);
+          const store = tx.objectStore(KV_STORE);
+          const resultPromise = (async () => fn(store))();
+          tx.oncomplete = async () => resolve(await resultPromise);
+          tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+        });
+      } finally {
+        db.close();
+      }
+    }
+
+    async function kvGetAll() {
+      return kvTx("readonly", (store) => new Promise((resolve, reject) => {
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    async function kvGet(id) {
+      return kvTx("readonly", (store) => new Promise((resolve, reject) => {
+        const req = store.get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    async function kvPut(record) {
+      return kvTx("readwrite", (store) => new Promise((resolve, reject) => {
+        const req = store.put(record);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    async function kvDelete(id) {
+      return kvTx("readwrite", (store) => new Promise((resolve, reject) => {
+        const req = store.delete(id);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    // ---------- Base64 helpers ----------
+    function kvB64(u8) {
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < u8.length; i += chunk) bin += String.fromCharCode(...u8.subarray(i, i + chunk));
+      return btoa(bin);
+    }
+    function kvU8(b64) {
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    }
+
+    // ---------- Crypto helpers ----------
+    async function kvDeriveAesKey(password, saltU8, iterations) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(password),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+      return crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: saltU8, iterations, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    async function kvEncryptText(plaintext, password) {
+      const enc = new TextEncoder();
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const iterations = KV_PBKDF2_ITERS;
+
+      const key = await kvDeriveAesKey(password, salt, iterations);
+      const ct = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        enc.encode(plaintext)
+      );
+
+      return {
+        encB64: kvB64(new Uint8Array(ct)),
+        saltB64: kvB64(salt),
+        ivB64: kvB64(iv),
+        iterations,
+      };
+    }
+
+    async function kvDecryptText(payload, password) {
+      const dec = new TextDecoder();
+      const salt = kvU8(payload.saltB64);
+      const iv = kvU8(payload.ivB64);
+      const ct = kvU8(payload.encB64);
+
+      const key = await kvDeriveAesKey(password, salt, payload.iterations);
+      const pt = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        ct
+      );
+      return dec.decode(pt);
+    }
+
+    // ---------- Modal helpers ----------
+    function kvModalOpen({ title, subtitle, bodyHtml, primaryText, secondaryText }) {
+      $("kvModalTitle").textContent = title || "Key Vault";
+      $("kvModalSubtitle").textContent = subtitle || "";
+      $("kvModalBody").innerHTML = bodyHtml || "";
+      $("kvModalPrimary").textContent = primaryText || "Save";
+      $("kvModalSecondary").textContent = secondaryText || "Cancel";
+      $("kvModal").classList.remove("hidden");
+    }
+
+    function kvModalClose() {
+      $("kvModal").classList.add("hidden");
+      $("kvModalBody").innerHTML = "";
+    }
+
+    $("kvModalClose").addEventListener("click", kvModalClose);
+    $("kvModalSecondary").addEventListener("click", kvModalClose);
+    $("kvModal").addEventListener("click", (e) => {
+      if (e.target === $("kvModal")) kvModalClose();
+    });
+
+    // ---------- UI: refresh dropdown ----------
+    async function kvRefresh() {
+      const sel = $("kvSelect");
+      const all = await kvGetAll();
+      all.sort((a, b) => (a.label || "").localeCompare(b.label || ""));
+
+      sel.innerHTML = "";
+      if (!all.length) {
+        sel.innerHTML = `<option value="">No saved keys</option>`;
+        return;
+      }
+      sel.innerHTML = `<option value="">Select a saved key…</option>`;
+      for (const r of all) {
+        const opt = document.createElement("option");
+        opt.value = r.id;
+        opt.textContent = r.label ? `${r.label}` : r.id;
+        sel.appendChild(opt);
+      }
+    }
+
+    // ---------- Actions ----------
+    async function kvAddFlow() {
+      kvModalOpen({
+        title: "Add public key",
+        subtitle: "Store an encrypted public key in IndexedDB.",
+        primaryText: "Save",
+        secondaryText: "Cancel",
+        bodyHtml: `
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">Label</label>
+            <input id="kvLabel" class="w-full p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-sm"
+              placeholder="e.g., Bob (Proton)" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">Public key (ASCII-armored)</label>
+            <textarea id="kvPubKey" rows="7"
+              class="w-full mono p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-xs"
+              placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----&#10;..."></textarea>
+            <p class="mt-2 text-xs text-slate-400">You can paste directly from Proton/GPG export.</p>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">Password (per key)</label>
+            <input id="kvPassword" type="password"
+              class="w-full p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-sm"
+              placeholder="Set a password for this key" />
+          </div>
+        `
+      });
+
+      $("kvModalPrimary").onclick = async () => {
+        try {
+          hideAlert();
+          setProgress(10, "Validating public key…");
+
+          const label = ($("kvLabel").value || "").trim() || "Unnamed key";
+          const armored = ($("kvPubKey").value || "").trim();
+          const password = $("kvPassword").value || "";
+
+          if (!armored) throw new Error("Public key is empty.");
+          if (!password) throw new Error("Password is required.");
+
+          // Validate that it's a public key
+          await openpgp.readKey({ armoredKey: armored });
+
+          setProgress(35, "Encrypting and saving…");
+          const encPayload = await kvEncryptText(armored, password);
+
+          const id = crypto.randomUUID();
+          const now = Date.now();
+          await kvPut({
+            id,
+            label,
+            ...encPayload,
+            createdAt: now,
+            updatedAt: now
+          });
+
+          kvModalClose();
+          await kvRefresh();
+          $("kvSelect").value = id;
+
+          setProgress(100, "Done");
+          showAlert("success", "Saved", "Public key saved encrypted in IndexedDB.");
+        } catch (e) {
+          setProgress(0, "Ready");
+          showAlert("error", "Save failed", e.message || String(e));
+        }
+      };
+    }
+
+    async function kvLoadFlow() {
+      const id = $("kvSelect").value;
+      if (!id) return showAlert("warn", "Select a key", "Choose a saved key first.");
+
+      kvModalOpen({
+        title: "Load saved key",
+        subtitle: "Enter the password for the selected key to decrypt it and populate the recipient field.",
+        primaryText: "Load",
+        secondaryText: "Cancel",
+        bodyHtml: `
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">Password</label>
+            <input id="kvLoadPassword" type="password"
+              class="w-full p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-sm"
+              placeholder="Password for this key" />
+          </div>
+        `
+      });
+
+      $("kvModalPrimary").onclick = async () => {
+        try {
+          hideAlert();
+          setProgress(10, "Reading record…");
+          const rec = await kvGet(id);
+          if (!rec) throw new Error("Key record not found.");
+
+          const password = $("kvLoadPassword").value || "";
+          if (!password) throw new Error("Password is required.");
+
+          setProgress(35, "Decrypting…");
+          const armored = await kvDecryptText(rec, password);
+
+          // Validate after decrypt
+          setProgress(55, "Validating key…");
+          await openpgp.readKey({ armoredKey: armored });
+
+          $("encPubKey").value = armored;
+          encCachedPubKey = null; // force reload on next encrypt/validate
+          $("encKeyStatus").textContent = "✅ Public key loaded (from vault).";
+
+          kvModalClose();
+          setProgress(100, "Done");
+          showAlert("success", "Loaded", "Recipient public key populated from Key Vault.");
+        } catch (e) {
+          setProgress(0, "Ready");
+          showAlert("error", "Load failed", e.message || String(e));
+        }
+      };
+    }
+
+    async function kvEditFlow() {
+      const id = $("kvSelect").value;
+      if (!id) return showAlert("warn", "Select a key", "Choose a saved key first.");
+
+      const rec = await kvGet(id);
+      if (!rec) return showAlert("error", "Not found", "Key record not found.");
+
+      kvModalOpen({
+        title: "Edit saved key",
+        subtitle: "To edit, provide the current password to decrypt, then save with a (new or same) password.",
+        primaryText: "Save changes",
+        secondaryText: "Cancel",
+        bodyHtml: `
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">Label</label>
+            <input id="kvEditLabel" class="w-full p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-sm"
+              value="${escapeAttr(rec.label || "")}" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">Current password</label>
+            <input id="kvEditOldPassword" type="password"
+              class="w-full p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-sm"
+              placeholder="Required to decrypt existing key" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">New password</label>
+            <input id="kvEditNewPassword" type="password"
+              class="w-full p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-sm"
+              placeholder="Leave empty to keep the same password" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-200 mb-2">Public key (optional)</label>
+            <textarea id="kvEditPubKey" rows="6"
+              class="w-full mono p-3 rounded-2xl bg-slate-900/60 border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500/60 text-xs"
+              placeholder="Paste a replacement public key (optional). If empty, existing key is kept."></textarea>
+            <p class="mt-2 text-xs text-slate-400">If you provide a replacement key, it will be validated before saving.</p>
+          </div>
+        `
+      });
+
+      $("kvModalPrimary").onclick = async () => {
+        try {
+          hideAlert();
+          setProgress(10, "Decrypting existing…");
+
+          const oldPw = $("kvEditOldPassword").value || "";
+          if (!oldPw) throw new Error("Current password is required.");
+
+          const existingArmored = await kvDecryptText(rec, oldPw);
+
+          const newLabel = ($("kvEditLabel").value || "").trim() || "Unnamed key";
+          const replacement = ($("kvEditPubKey").value || "").trim();
+          const newPwInput = $("kvEditNewPassword").value || "";
+          const finalPw = newPwInput || oldPw;
+
+          let finalArmored = existingArmored;
+          if (replacement) {
+            setProgress(30, "Validating replacement key…");
+            await openpgp.readKey({ armoredKey: replacement });
+            finalArmored = replacement;
+          } else {
+            // validate existing as a sanity check
+            await openpgp.readKey({ armoredKey: finalArmored });
+          }
+
+          setProgress(55, "Re-encrypting and saving…");
+          const encPayload = await kvEncryptText(finalArmored, finalPw);
+
+          const now = Date.now();
+          await kvPut({
+            id: rec.id,
+            label: newLabel,
+            ...encPayload,
+            createdAt: rec.createdAt || now,
+            updatedAt: now
+          });
+
+          kvModalClose();
+          await kvRefresh();
+          $("kvSelect").value = id;
+
+          setProgress(100, "Done");
+          showAlert("success", "Updated", "Key record updated.");
+        } catch (e) {
+          setProgress(0, "Ready");
+          showAlert("error", "Update failed", e.message || String(e));
+        }
+      };
+    }
+
+    async function kvDeleteFlow() {
+      const id = $("kvSelect").value;
+      if (!id) return showAlert("warn", "Select a key", "Choose a saved key first.");
+
+      const rec = await kvGet(id);
+      const label = rec?.label ? `"${rec.label}"` : "this key";
+
+      kvModalOpen({
+        title: "Delete saved key",
+        subtitle: `Confirm deletion of ${label}. This cannot be undone.`,
+        primaryText: "Delete",
+        secondaryText: "Cancel",
+        bodyHtml: `
+          <div class="rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-slate-200">
+            This will remove the encrypted key record from IndexedDB on this device/browser profile.
+          </div>
+        `
+      });
+
+      $("kvModalPrimary").className =
+        "w-full px-4 py-3 rounded-2xl bg-rose-600/90 hover:bg-rose-600 transition font-semibold";
+
+      $("kvModalPrimary").onclick = async () => {
+        try {
+          hideAlert();
+          setProgress(15, "Deleting…");
+          await kvDelete(id);
+          kvModalClose();
+
+          // restore primary button style for next uses
+          $("kvModalPrimary").className =
+            "w-full px-4 py-3 rounded-2xl bg-emerald-600/90 hover:bg-emerald-600 transition font-semibold";
+
+          await kvRefresh();
+          $("kvSelect").value = "";
+
+          setProgress(100, "Done");
+          showAlert("success", "Deleted", "Key record deleted.");
+        } catch (e) {
+          // restore style even on failure
+          $("kvModalPrimary").className =
+            "w-full px-4 py-3 rounded-2xl bg-emerald-600/90 hover:bg-emerald-600 transition font-semibold";
+          setProgress(0, "Ready");
+          showAlert("error", "Delete failed", e.message || String(e));
+        }
+      };
+    }
+
+    // ---------- Wire up Key Vault buttons ----------
+    $("btnKvRefresh").addEventListener("click", async () => {
+      try { await kvRefresh(); showAlert("success", "Refreshed", "Key Vault list refreshed."); }
+      catch (e) { showAlert("error", "Refresh failed", e.message || String(e)); }
+    });
+
+    $("btnKvAdd").addEventListener("click", () => kvAddFlow().catch(e => showAlert("error", "Add failed", e.message || String(e))));
+    $("btnKvLoad").addEventListener("click", () => kvLoadFlow().catch(e => showAlert("error", "Load failed", e.message || String(e))));
+    $("btnKvEdit").addEventListener("click", () => kvEditFlow().catch(e => showAlert("error", "Edit failed", e.message || String(e))));
+    $("btnKvDelete").addEventListener("click", () => kvDeleteFlow().catch(e => showAlert("error", "Delete failed", e.message || String(e))));
+
+    // ---------- Init Key Vault ----------
+    (async () => {
+      try { await kvRefresh(); }
+      catch { /* ignore */ }
+    })();
+  </script>
+</body>
+</html>
